@@ -2,12 +2,15 @@ import { Controller, Get, Query, UseGuards } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { AtyantService } from './atyant.service';
+import { FunnelService } from './funnel.service';
+import { RolesGuard } from '../common/guards/roles.guard';
+import { Roles } from '../common/decorators/roles.decorator';
 
 @ApiTags('atyant')
 @Controller('atyant')
 @UseGuards(JwtAuthGuard)
 export class AtyantController {
-  constructor(private svc: AtyantService) {}
+  constructor(private svc: AtyantService, private funnel: FunnelService) {}
 
   @Get('mentors')
   getMentors(
@@ -52,5 +55,25 @@ export class AtyantController {
   @Get('sessions/stats')
   getSessionStats() {
     return this.svc.getSessionStats();
+  }
+
+  // Student journeys: who came, every step in order, where they left. Includes
+  // student contact details, so limited to the same roles as Sessions/Students.
+  @Get('journeys')
+  @UseGuards(RolesGuard)
+  @Roles('SUPER_ADMIN', 'MANAGER')
+  getJourneys(
+    @Query('days') days = '7',
+    @Query('limit') limit = '50',
+    @Query('email') email?: string,
+  ) {
+    return this.funnel.getJourneys(+days, +limit, email);
+  }
+
+  @Get('funnel')
+  @UseGuards(RolesGuard)
+  @Roles('SUPER_ADMIN', 'MANAGER')
+  getFunnel(@Query('days') days = '7') {
+    return this.funnel.getFunnel(+days);
   }
 }
