@@ -5,7 +5,7 @@ import {
   ForbiddenException,
   ConflictException,
 } from '@nestjs/common';
-import { eq, and } from 'drizzle-orm';
+import { eq, and, isNull } from 'drizzle-orm';
 import { v4 as uuidv4 } from 'uuid';
 import { addDays } from 'date-fns';
 import { DB } from '../database/database.module';
@@ -64,10 +64,15 @@ export class UsersService {
         .from(users);
     }
 
+    // Archived intern cycles (cohort set, e.g. 'Phase 1') are kept but not listed
+    const currentTeam = isNull(users.cohort);
+
     if (user.role === 'MANAGER') {
-      query = query.where(and(eq(users.squad, user.squad), eq(users.role, 'INTERN')));
+      query = query.where(and(eq(users.squad, user.squad), eq(users.role, 'INTERN'), currentTeam));
     } else if (user.role === 'INTERN') {
       query = query.where(eq(users.id, user.id));
+    } else {
+      query = query.where(currentTeam);
     }
 
     return query.orderBy(users.createdAt);

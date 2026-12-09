@@ -1,5 +1,5 @@
 import { Injectable, Inject, NotFoundException, ForbiddenException, Logger } from '@nestjs/common';
-import { eq, desc, inArray, and, or, isNull } from 'drizzle-orm';
+import { eq, desc, inArray, and, or, isNull, isNotNull } from 'drizzle-orm';
 import { DB } from '../database/database.module';
 import { tasks, users, taskActivities, notifications } from '../../drizzle/schema';
 import { MailService } from '../mail/mail.service';
@@ -116,6 +116,9 @@ export class TasksService {
 
     if (user.viewMode === 'mine' || user.role === 'INTERN') {
       query = query.where(eq(tasks.assignedToId, user.id));
+    } else if (user.cohort && user.role === 'SUPER_ADMIN') {
+      // Archive view: one past intern cycle, e.g. 'Phase 1'
+      query = query.where(eq(users.cohort, user.cohort));
     } else if (user.role === 'MANAGER') {
       query = query.where(and(eq(tasks.squad, user.squad), currentTeam));
     } else {
@@ -128,6 +131,15 @@ export class TasksService {
       ...this.enrichTask(r.task),
       assignedTo: r.user ? { id: r.user.id, name: r.user.name } : null,
     }));
+  }
+
+  async getCohorts() {
+    const rows = await this.db
+      .selectDistinct({ cohort: users.cohort })
+      .from(users)
+      .where(isNotNull(users.cohort))
+      .orderBy(users.cohort);
+    return rows.map((r) => r.cohort);
   }
 
   async findOne(id: string) {

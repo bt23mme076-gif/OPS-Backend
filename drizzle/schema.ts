@@ -279,6 +279,8 @@ export const users = pgTable('users', {
   college: varchar('college', { length: 255 }),
   yearOfStudy: integer('year_of_study'),
   status: userStatusEnum('status').notNull().default('ACTIVE'),
+  // Intern cycle this user belonged to once archived (e.g. 'Phase 1'); null = current team
+  cohort: varchar('cohort', { length: 50 }),
   lorEligible: boolean('lor_eligible').notNull().default(false),
   managerId: uuid('manager_id').references(() => users.id),
   avatarUrl: text('avatar_url'),

@@ -1,4 +1,4 @@
-import { Controller, Get, Post, Patch, Delete, Body, Param, UseGuards } from '@nestjs/common';
+import { Controller, Get, Post, Patch, Delete, Body, Param, Query, UseGuards } from '@nestjs/common';
 import { ApiTags, ApiBearerAuth } from '@nestjs/swagger';
 import { TasksService } from './tasks.service';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
@@ -14,8 +14,13 @@ export class TasksController {
   constructor(private tasksService: TasksService) {}
 
   @Get()
-  findAll(@CurrentUser() user: any) {
-    return this.tasksService.getTasksForRole(user);
+  findAll(@CurrentUser() user: any, @Query('cohort') cohort?: string) {
+    return this.tasksService.getTasksForRole({ ...user, cohort });
+  }
+
+  @Get('cohorts')
+  getCohorts() {
+    return this.tasksService.getCohorts();
   }
 
   @Get('my')

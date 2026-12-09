@@ -1,14 +1,18 @@
 import { Injectable, Inject } from '@nestjs/common';
-import { eq, desc, and } from 'drizzle-orm';
+import { eq, desc, and, gte } from 'drizzle-orm';
 import { DB } from '../database/database.module';
 import { notifications } from '../../drizzle/schema';
+
+// Notifications from earlier intern cycles (Phase 1) are kept but not shown.
+// shortcut: date cutoff, bump it when the next cycle starts; add a cohort link if cycles overlap
+const CURRENT_CYCLE_START = '2026-12-10';
 
 @Injectable()
 export class NotificationsService {
   constructor(@Inject(DB) private db: any) {}
 
   async getForUser(userId: string, opts?: { isRead?: boolean; limit?: number }) {
-    const conditions = [eq(notifications.userId, userId)];
+    const conditions = [eq(notifications.userId, userId), gte(notifications.createdAt, CURRENT_CYCLE_START)];
     if (opts?.isRead !== undefined) {
       conditions.push(eq(notifications.isRead, opts.isRead));
     }
@@ -48,7 +52,7 @@ export class NotificationsService {
 
   async getUnreadCount(userId: string) {
     const result = await this.db.select().from(notifications)
-      .where(and(eq(notifications.userId, userId), eq(notifications.isRead, false)));
+      .where(and(eq(notifications.userId, userId), eq(notifications.isRead, false), gte(notifications.createdAt, CURRENT_CYCLE_START)));
     return { count: result.length };
   }
 }
