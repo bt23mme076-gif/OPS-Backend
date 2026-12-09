@@ -26,6 +26,40 @@ const PAGE_NAMES: Record<string, string> = {
   chat: 'Messages', track: 'Track', tpo: 'TPO',
 };
 
+// Lead scoring: each distinct signal counts once, so repeats don't inflate it.
+const LEAD_WEIGHTS: Record<string, [number, string]> = {
+  booking_started: [35, 'Started booking'],
+  'page:upgrade': [25, 'Viewed Upgrade'],
+  'page:book': [20, 'Opened booking page'],
+  mentor_profile_opened: [15, 'Viewed a senior profile'],
+  chat_mentor_clicked: [15, 'Tapped a senior in chat'],
+  chat_started: [10, 'Started a chat'],
+  'page:clarity': [10, 'Saw clarity results'],
+  handoff_shown: [5, 'Shown seniors'],
+  'page:ask': [5, 'Opened Ask Atyant'],
+  'page:profile': [5, 'Opened Profile'],
+};
+
+function signalKey(e: any): string {
+  return e.event === 'page_view' ? `page:${e.props?.page}` : e.event;
+}
+
+function scoreLead(signals: Set<string>, steps: { at: Date }[], paid: boolean, hasPhone: boolean) {
+  if (paid) return { score: 100, tag: 'converted', reasons: ['Paid'] };
+  let score = 0;
+  const reasons: string[] = [];
+  for (const s of signals) {
+    const w = LEAD_WEIGHTS[s];
+    if (w) { score += w[0]; reasons.push(w[1]); }
+  }
+  const days = new Set(steps.map(s => new Date(s.at).toDateString())).size;
+  if (days > 1) { score += 15; reasons.push(`Came back on ${days} days`); }
+  if (Date.now() - +new Date(steps[steps.length - 1].at) < 48 * 60 * 60 * 1000) { score += 10; reasons.push('Active in last 48h'); }
+  if (hasPhone) { score += 10; reasons.push('Has phone'); }
+  score = Math.min(score, 99);
+  return { score, tag: score >= 60 ? 'hot' : score >= 30 ? 'warm' : 'cold', reasons };
+}
+
 function stepText(e: any): string | null {
   switch (e.event) {
     case 'page_view': return `Opened ${PAGE_NAMES[e.props?.page] || e.props?.page || 'a page'}`;
@@ -105,11 +139,14 @@ export class FunnelService {
     }
 
     const people = new Map<string, { text: string; at: Date; event: string }[]>();
+    const signals = new Map<string, Set<string>>();
     for (const e of events) {
       const vid = e.visitorId || visitorForFunnel.get(e.funnelId) || null;
       const uid = e.userId ? String(e.userId) : (vid && userForVisitor.get(vid)) || null;
       const key = uid ? `u:${uid}` : vid ? `v:${vid}` : e.funnelId ? `f:${e.funnelId}` : null;
       if (!key) continue;
+      if (!signals.has(key)) signals.set(key, new Set());
+      signals.get(key)!.add(signalKey(e));
       const text = stepText(e);
       if (!text) continue;
       if (!people.has(key)) people.set(key, []);
@@ -127,6 +164,7 @@ export class FunnelService {
     const all = [...people.entries()].map(([key, steps]) => {
       const u = key.startsWith('u:') ? users.get(key.slice(2)) : null;
       const edu = u?.education?.[0] || {};
+      const paid = steps.some(s => s.event === 'purchase');
       return {
         id: key,
         person: u
@@ -136,9 +174,10 @@ export class FunnelService {
         steps,
         firstSeen: steps[0].at,
         lastSeen: steps[steps.length - 1].at,
-        paid: steps.some(s => s.event === 'purchase'),
+        paid,
         startedBooking: steps.some(s => s.event === 'booking_started'),
         leftAfter: steps[steps.length - 1].text,
+        lead: scoreLead(signals.get(key) || new Set(), steps, paid, !!u?.phone),
       };
     }).sort((a, b) => +new Date(b.lastSeen) - +new Date(a.lastSeen));
 

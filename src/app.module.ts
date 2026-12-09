@@ -15,6 +15,7 @@ import { AtyantModule } from './atyant/atyant.module';
 import { OutreachModule } from './outreach/outreach.module';
 import { ContentModule } from './content/content.module';
 import { LinkedinModule } from './linkedin/linkedin.module';
+import { OpsQueuesModule } from './ops-queues/ops-queues.module';
 
 @Module({
   imports: [
@@ -34,6 +35,7 @@ import { LinkedinModule } from './linkedin/linkedin.module';
     OutreachModule,
     ContentModule,
     LinkedinModule,
+    OpsQueuesModule,
   ],
 })
 export class AppModule {}
