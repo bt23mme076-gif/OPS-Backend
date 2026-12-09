@@ -29,6 +29,8 @@ export const PENDING_INVITE = {
 };
 // Joined seniors flagged as possible fraud (see Atyantbackend InviteRewardService), not decided yet.
 export const REVIEW_INVITE = { status: 'needs_review', reviewDecision: null };
+// Senior accepted the invite and joined (not flagged, or approved).
+export const ACCEPTED_INVITE = { status: { $in: ['signed_up', 'onboarded', 'rewarded'] } };
 
 // Seniors students asked for with "Ask" on the Atyant app (`mentorinvites`).
 @Injectable()
@@ -41,9 +43,10 @@ export class MentorInvitesService {
     this.appUrl = (config.get<string>('ATYANT_APP_URL') || 'https://www.atyant.in').replace(/\/+$/, '');
   }
 
-  // filter: 'pending' | 'review' | 'all'. Interns get no student contact details.
+  // filter: 'pending' | 'review' | 'accepted' | 'all'. Interns get no student contact details.
   async list(filter = 'pending', limit = 100, role?: string) {
-    const match = filter === 'pending' ? PENDING_INVITE : filter === 'review' ? REVIEW_INVITE : {};
+    const match = filter === 'pending' ? PENDING_INVITE : filter === 'review' ? REVIEW_INVITE
+      : filter === 'accepted' ? ACCEPTED_INVITE : {};
     const rows = await this.invites.aggregate([
       { $match: match },
       { $sort: { createdAt: -1 } },
@@ -57,11 +60,12 @@ export class MentorInvitesService {
   }
 
   async counts() {
-    const [pending, review] = await Promise.all([
+    const [pending, review, accepted] = await Promise.all([
       this.invites.countDocuments(PENDING_INVITE),
       this.invites.countDocuments(REVIEW_INVITE),
+      this.invites.countDocuments(ACCEPTED_INVITE),
     ]);
-    return { pending, review };
+    return { pending, review, accepted };
   }
 
   async markInvited(id: string, user: { name?: string; email?: string }) {
