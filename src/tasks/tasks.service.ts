@@ -1,5 +1,5 @@
 import { Injectable, Inject, NotFoundException, ForbiddenException, Logger } from '@nestjs/common';
-import { eq, desc } from 'drizzle-orm';
+import { eq, desc, inArray } from 'drizzle-orm';
 import { DB } from '../database/database.module';
 import { tasks, users, taskActivities, notifications } from '../../drizzle/schema';
 import { MailService } from '../mail/mail.service';
@@ -630,6 +630,8 @@ export class TasksService {
     })
     .from(tasks)
     .leftJoin(users, eq(tasks.assignedToId, users.id))
+    // INACTIVE and ALUMNI are past interns; keep them off the board
+    .where(inArray(users.status, ['ACTIVE', 'PROBATION']))
     .orderBy(desc(tasks.createdAt))
 
   const map = new Map<

@@ -17,9 +17,16 @@ export function requestNote(seniorName: string, link: string) {
   return note.length <= 200 ? note : `A junior from your college has one question about your journey: ${link}`;
 }
 
-// Website Asks the team hasn't messaged yet, senior not joined. WhatsApp
-// invites are sent by the student themselves and never carry an inviterIp.
-export const PENDING_INVITE = { opsInvitedAt: null, mentorId: null, inviterIp: { $ne: null } };
+// WhatsApp invites (sent by the student themselves, shipped 2026-11-06) never
+// carry an inviterIp; website Asks do, except some made before that field existed.
+const WHATSAPP_INVITES_SINCE = new Date('2026-11-06T00:00:00+05:30');
+const isWebsite = (r: any) => !!r.inviterIp || new Date(r.createdAt) < WHATSAPP_INVITES_SINCE;
+
+// Website Asks the team hasn't messaged yet, senior not joined.
+export const PENDING_INVITE = {
+  opsInvitedAt: null, mentorId: null,
+  $or: [{ inviterIp: { $ne: null } }, { createdAt: { $lt: WHATSAPP_INVITES_SINCE } }],
+};
 // Joined seniors flagged as possible fraud (see Atyantbackend InviteRewardService), not decided yet.
 export const REVIEW_INVITE = { status: 'needs_review', reviewDecision: null };
 
@@ -97,7 +104,7 @@ export class MentorInvitesService {
       createdAt: r.createdAt,
       status: r.status,
       openCount: r.openCount || 0,
-      channel: r.inviterIp ? 'website' : 'whatsapp',
+      channel: isWebsite(r) ? 'website' : 'whatsapp',
       college: r._conv?.[0]?.college || null,
       senior: { name: seniorName, headline: r.senior?.headline || '', linkedinUrl: r.senior?.linkedinUrl || '' },
       student: {
