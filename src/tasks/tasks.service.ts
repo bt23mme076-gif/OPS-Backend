@@ -1,5 +1,5 @@
 import { Injectable, Inject, NotFoundException, ForbiddenException, Logger } from '@nestjs/common';
-import { eq, desc, inArray } from 'drizzle-orm';
+import { eq, desc, inArray, and, or, isNull } from 'drizzle-orm';
 import { DB } from '../database/database.module';
 import { tasks, users, taskActivities, notifications } from '../../drizzle/schema';
 import { MailService } from '../mail/mail.service';
@@ -111,10 +111,15 @@ export class TasksService {
       .from(tasks)
       .leftJoin(users, eq(tasks.assignedToId, users.id));
 
+    // Tasks of past interns (INACTIVE/ALUMNI) stay in the DB but drop off every view
+    const currentTeam = or(isNull(tasks.assignedToId), inArray(users.status, ['ACTIVE', 'PROBATION']));
+
     if (user.viewMode === 'mine' || user.role === 'INTERN') {
       query = query.where(eq(tasks.assignedToId, user.id));
     } else if (user.role === 'MANAGER') {
-      query = query.where(eq(tasks.squad, user.squad));
+      query = query.where(and(eq(tasks.squad, user.squad), currentTeam));
+    } else {
+      query = query.where(currentTeam);
     }
 
     const rows = await query.orderBy(desc(tasks.createdAt));

@@ -62,6 +62,7 @@ const weeklyMomentumRows = await this.db.execute(sql`
     COUNT(*) as completed_tasks
   FROM tasks
   WHERE status = 'DONE'
+    AND (assigned_to_id IS NULL OR assigned_to_id IN (SELECT id FROM users WHERE status IN ('ACTIVE', 'PROBATION')))
   GROUP BY squad
   ORDER BY points DESC
   LIMIT 1
@@ -71,6 +72,7 @@ const [completedTasksResult] = await this.db.execute(sql`
   SELECT COUNT(*) as count
   FROM tasks
   WHERE status = 'DONE'
+    AND (assigned_to_id IS NULL OR assigned_to_id IN (SELECT id FROM users WHERE status IN ('ACTIVE', 'PROBATION')))
 `).then((r: any) => r.rows ?? r).catch(() => [{ count: 0 }]);
 
 const weeklyMomentum = {
