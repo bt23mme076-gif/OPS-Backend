@@ -572,6 +572,27 @@ export const dailyUpdates = pgTable('daily_updates', {
   userDay: unique('daily_updates_user_day').on(t.userId, t.day),
 }));
 
+// Daily snapshot of the startup's Instagram account, for growth graphs.
+export const instagramDaily = pgTable('instagram_daily', {
+  day: date('day', { mode: 'string' }).primaryKey(),
+  followers: integer('followers').notNull(),
+  following: integer('following').notNull(),
+  posts: integer('posts').notNull(),
+  // Previous-24h account insights; null when Instagram returned none
+  reach: integer('reach'),
+  views: integer('views'),
+  profileViews: integer('profile_views'),
+  interactions: integer('interactions'),
+  createdAt: timestamp('created_at', { mode: 'string' }).defaultNow().notNull(),
+});
+
+// API tokens that get refreshed at runtime, so they cannot live only in .env.
+export const integrationTokens = pgTable('integration_tokens', {
+  provider: varchar('provider', { length: 50 }).primaryKey(),
+  accessToken: text('access_token').notNull(),
+  updatedAt: timestamp('updated_at', { mode: 'string' }).defaultNow().notNull(),
+});
+
 export const performance = pgTable('performance', {
   id: uuid('id').primaryKey().defaultRandom(),
   internId: uuid('intern_id')

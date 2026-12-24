@@ -47,3 +47,22 @@ assert.deepEqual(
   ],
 );
 console.log('daily update checks passed');
+
+// ── instagram ──
+import { metricTotals, otherParty } from '../src/instagram/instagram.service';
+
+assert.deepEqual(
+  metricTotals({ data: [
+    { name: 'reach', total_value: { value: 224 } },
+    { name: 'saved', values: [{ value: 3 }] },
+    { name: 'views', total_value: { value: 0 } }, // a measured zero is kept
+    { name: 'shares' },                           // no value at all is dropped
+  ] }),
+  { reach: 224, saved: 3, views: 0 },
+);
+assert.deepEqual(metricTotals(undefined), {});
+const dm = { from: { username: 'atyant' }, to: { data: [{ username: 'student1' }] } };
+assert.equal(otherParty(dm, 'atyant'), 'student1');
+assert.equal(otherParty({ from: { username: 'student1' }, to: { data: [{ username: 'atyant' }] } }, 'atyant'), 'student1');
+assert.equal(otherParty(null, 'atyant'), 'unknown');
+console.log('instagram checks passed');

@@ -17,6 +17,7 @@ import { ContentModule } from './content/content.module';
 import { LinkedinModule } from './linkedin/linkedin.module';
 import { OpsQueuesModule } from './ops-queues/ops-queues.module';
 import { DailyUpdatesModule } from './daily-updates/daily-updates.module';
+import { InstagramModule } from './instagram/instagram.module';
 
 @Module({
   imports: [
@@ -38,6 +39,7 @@ import { DailyUpdatesModule } from './daily-updates/daily-updates.module';
     LinkedinModule,
     OpsQueuesModule,
     DailyUpdatesModule,
+    InstagramModule,
   ],
 })
 export class AppModule {}
