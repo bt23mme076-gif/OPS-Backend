@@ -24,6 +24,12 @@ export class InstagramController {
     return this.service.posts();
   }
 
+  @Get('audience')
+  @Roles('SUPER_ADMIN', 'MANAGER')
+  audience() {
+    return this.service.audience();
+  }
+
   @Get('comments')
   @Roles('SUPER_ADMIN', 'MANAGER')
   comments() {

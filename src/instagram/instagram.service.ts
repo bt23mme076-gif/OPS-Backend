@@ -1,14 +1,15 @@
 import { Injectable, Inject, Logger, OnModuleInit, OnModuleDestroy, BadGatewayException, BadRequestException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { desc, eq, gte } from 'drizzle-orm';
+import { and, eq, gte, inArray, isNull, sql } from 'drizzle-orm';
 import { DB } from '../database/database.module';
-import { instagramDaily, integrationTokens } from '../../drizzle/schema';
-import { istDate } from '../tasks/task-digest.service';
+import { instagramDaily, integrationTokens, notifications, users } from '../../drizzle/schema';
+import { istDate, istDay } from '../tasks/task-digest.service';
+import { MailService } from '../mail/mail.service';
 
 const HOST = 'https://graph.instagram.com';
 const GRAPH = `${HOST}/v27.0`;
 const DAY_MS = 86400_000;
-const ACCOUNT_METRICS = 'reach,views,profile_views,accounts_engaged,total_interactions';
+const ACCOUNT_METRICS = 'reach,views,profile_views,accounts_engaged,total_interactions,profile_links_taps';
 const MEDIA_METRICS = 'reach,views,saved,shares,total_interactions';
 
 // Insights come back as [{ name, total_value: { value } }] or [{ name, values: [{ value }] }].
@@ -19,6 +20,43 @@ export function metricTotals(resp: any): Record<string, number> {
     if (typeof v === 'number') out[m.name] = v;
   }
   return out;
+}
+
+// A breakdown insight (by city, age, follow type...) as [{ label, value }], largest first.
+export function breakdown(resp: any): { label: string; value: number }[] {
+  const rows = resp?.data?.[0]?.total_value?.breakdowns?.[0]?.results ?? [];
+  return rows
+    .map((r: any) => ({ label: (r.dimension_values ?? []).join(' / '), value: r.value }))
+    .filter((r: any) => r.label && typeof r.value === 'number')
+    .sort((a: any, b: any) => b.value - a.value);
+}
+
+// A comment still waits for us when it is someone else's and none of its replies is ours.
+// Instagram names our own account in `username`, everyone in `from`.
+export function needsReply(comment: any, ownUsername: string): boolean {
+  const by = (c: any) => c?.from?.username ?? c?.username;
+  if (by(comment) === ownUsername) return false;
+  return !(comment?.replies?.data ?? []).some((r: any) => by(r) === ownUsername);
+}
+
+type Week = {
+  followers: number; followersWeekAgo?: number | null;
+  reach?: number; views?: number; interactions?: number;
+  bestPost?: { caption?: string; reach?: number } | null; needReply: number;
+};
+
+// The Monday email, as plain lines. A number Instagram did not return is left out, never shown as 0.
+export function weeklyLines(w: Week): string[] {
+  const n = (v: number) => v.toLocaleString('en-IN');
+  const change = w.followersWeekAgo == null ? null : w.followers - w.followersWeekAgo;
+  return [
+    `Followers: ${n(w.followers)}${change == null ? '' : ` (${change >= 0 ? '+' : ''}${n(change)} this week)`}`,
+    w.reach != null && `People reached in the last 7 days: ${n(w.reach)}`,
+    w.views != null && `Views in the last 7 days: ${n(w.views)}`,
+    w.interactions != null && `Likes, comments, saves and shares: ${n(w.interactions)}`,
+    w.bestPost && `Best post this week: "${(w.bestPost.caption ?? '').replace(/\s+/g, ' ').trim().slice(0, 80) || 'no caption'}"${w.bestPost.reach != null ? `, reached ${n(w.bestPost.reach)}` : ''}`,
+    w.needReply > 0 && `${n(w.needReply)} comment${w.needReply > 1 ? 's' : ''} still waiting for a reply`,
+  ].filter((l): l is string => !!l);
 }
 
 // The person on the other side of a DM: whoever in from/to is not our own account.
@@ -33,10 +71,13 @@ export class InstagramService implements OnModuleInit, OnModuleDestroy {
   private timer?: NodeJS.Timeout;
   private cache = new Map<string, { at: number; data: any }>();
 
-  constructor(@Inject(DB) private db: any, private config: ConfigService) {}
+  constructor(@Inject(DB) private db: any, private config: ConfigService, private mailService: MailService) {}
 
   onModuleInit() {
-    const tick = () => this.dailyJob().catch((err) => this.logger.warn(`Instagram daily job failed: ${err?.message}`));
+    const tick = () => {
+      this.dailyJob().catch((err) => this.logger.warn(`Instagram daily job failed: ${err?.message}`));
+      this.weeklyEmail().catch((err) => this.logger.warn(`Instagram weekly email failed: ${err?.message}`));
+    };
     this.timer = setInterval(tick, 3600_000);
     setTimeout(tick, 30_000).unref();
   }
@@ -89,8 +130,8 @@ export class InstagramService implements OnModuleInit, OnModuleDestroy {
 
   private media() {
     return this.cached('media', async () => (await this.get('me/media', {
-      fields: 'id,caption,media_type,media_product_type,permalink,timestamp,like_count,comments_count',
-      limit: 12,
+      fields: 'id,caption,media_type,media_product_type,permalink,timestamp,like_count,comments_count,media_url,thumbnail_url',
+      limit: 24,
     })).data ?? []);
   }
 
@@ -114,27 +155,61 @@ export class InstagramService implements OnModuleInit, OnModuleDestroy {
       .where(gte(instagramDaily.day, istDate(new Date(Date.now() - 90 * DAY_MS))))
       .orderBy(instagramDaily.day);
 
-    return { connected: true, profile, last28Days, history };
+    // shortcut: targets live in .env, so changing one needs a backend restart; move to a settings table if the team edits them often.
+    const goals = {
+      followers: Number(this.config.get('INSTAGRAM_FOLLOWER_GOAL')) || null,
+      by: this.config.get<string>('INSTAGRAM_GOAL_DATE') || null,
+      postsPerWeek: Number(this.config.get('INSTAGRAM_POSTS_PER_WEEK')) || 5,
+    };
+
+    return { connected: true, profile, last28Days, history, goals };
   }
 
   posts() {
     return this.cached('posts', async () => {
       const media = await this.media();
-      return Promise.all(media.map(async (m: any) => ({
+      return Promise.all(media.map(async ({ media_url, thumbnail_url, ...m }: any) => ({
         ...m,
-        insights: await this.get(`${m.id}/insights`, { metric: MEDIA_METRICS }).then(metricTotals).catch(() => null),
+        // Instagram's image links expire after a few days; the 10-minute cache keeps them fresh.
+        thumbnail: thumbnail_url ?? (m.media_type === 'VIDEO' ? null : media_url) ?? null,
+        // Watch time exists for reels only; asking for it on any other post fails the whole call.
+        insights: await this.get(`${m.id}/insights`, {
+          metric: m.media_product_type === 'REELS' ? `${MEDIA_METRICS},ig_reels_avg_watch_time` : MEDIA_METRICS,
+        }).then(metricTotals).catch(() => null),
       })));
     });
+  }
+
+  // Who follows the account and where the last 28 days of reach and views came from.
+  audience() {
+    return this.cached('audience', async () => {
+      const until = Math.floor(Date.now() / 1000);
+      const range = { period: 'day', metric_type: 'total_value', since: until - 28 * 86400, until };
+      // Each part can be missing on its own (demographics need 100+ followers), so one failure hides one part.
+      const part = (params: Record<string, string | number>) =>
+        this.get('me/insights', params).then(breakdown).catch(() => null);
+      const followers = (by: string) =>
+        part({ metric: 'follower_demographics', period: 'lifetime', metric_type: 'total_value', breakdown: by });
+      const [cities, ages, genders, reachByFollowType, viewsBySurface, follows] = await Promise.all([
+        followers('city'), followers('age'), followers('gender'),
+        part({ ...range, metric: 'reach', breakdown: 'follow_type' }),
+        part({ ...range, metric: 'views', breakdown: 'media_product_type' }),
+        part({ ...range, metric: 'follows_and_unfollows', breakdown: 'follow_type' }),
+      ]);
+      return { cities: cities?.slice(0, 6) ?? null, ages, genders, reachByFollowType, viewsBySurface, follows };
+    }, 60 * 60_000);
   }
 
   // Latest comments across the recent posts that have any.
   comments() {
     return this.cached('comments', async () => {
+      const own = (await this.profile()).username;
       const media = (await this.media()).filter((m: any) => m.comments_count > 0).slice(0, 8);
       const perPost = await Promise.all(media.map(async (m: any) => {
-        const res = await this.get(`${m.id}/comments`, { fields: 'id,text,from,timestamp,like_count', limit: 10 });
-        return (res.data ?? []).map(({ from, ...c }: any) => ({
+        const res = await this.get(`${m.id}/comments`, { fields: 'id,text,from,username,timestamp,like_count,replies{from,username}', limit: 10 });
+        return (res.data ?? []).map(({ from, replies, ...c }: any) => ({
           ...c,
+          needsReply: needsReply({ from, replies, ...c }, own),
           // Instagram fills the top-level `username` only on our own comments; `from` has everyone's.
           username: from?.username ?? 'unknown',
           permalink: m.permalink,
@@ -162,6 +237,69 @@ export class InstagramService implements OnModuleInit, OnModuleDestroy {
         };
       }));
     });
+  }
+
+  // Monday from 9:00 IST: last week's numbers to everyone who can open the Instagram page.
+  // Shares TASK_DIGEST_ENABLED, so a dev machine pointed at the real DB never mails the team.
+  async weeklyEmail(now = new Date()) {
+    const { start, hour } = istDay(now);
+    const monday = new Date(start.getTime() + 5.5 * 3600_000).getUTCDay() === 1;
+    if (this.config.get('TASK_DIGEST_ENABLED') !== 'true' || !monday || hour < 9 || !(await this.token())) return 0;
+
+    const team = await this.db
+      .select({ id: users.id, email: users.email, name: users.name })
+      .from(users)
+      .where(and(inArray(users.role, ['SUPER_ADMIN', 'MANAGER']), inArray(users.status, ['ACTIVE', 'PROBATION']), isNull(users.cohort)));
+    const sent = await this.db
+      .select({ userId: notifications.userId })
+      .from(notifications)
+      .where(and(
+        gte(notifications.createdAt, start.toISOString()),
+        // This driver stores jsonb metadata as a JSON string, so unwrap it before reading the key.
+        sql`(${notifications.metadata} #>> '{}')::jsonb ->> 'notificationFor' = 'instagram_weekly'`,
+      ));
+    const done = new Set(sent.map((s: any) => s.userId));
+    const pending = team.filter((u: any) => !done.has(u.id) && u.email);
+    if (pending.length === 0) return 0;
+
+    const until = Math.floor(now.getTime() / 1000);
+    const weekAgo = now.getTime() - 7 * DAY_MS;
+    const [profile, totals, posts, comments, [before]] = await Promise.all([
+      this.profile(),
+      this.get('me/insights', { metric: ACCOUNT_METRICS, period: 'day', metric_type: 'total_value', since: until - 7 * 86400, until })
+        .then(metricTotals).catch(() => ({} as Record<string, number>)),
+      this.posts(),
+      this.comments(),
+      this.db.select().from(instagramDaily).where(eq(instagramDaily.day, istDate(new Date(weekAgo)))).limit(1),
+    ]);
+    const bestPost = posts
+      .filter((p: any) => +new Date(p.timestamp) >= weekAgo && p.insights?.reach != null)
+      .sort((a: any, b: any) => b.insights.reach - a.insights.reach)[0];
+    const lines = weeklyLines({
+      followers: profile.followers_count,
+      followersWeekAgo: before?.followers,
+      reach: totals.reach, views: totals.views, interactions: totals.total_interactions,
+      bestPost: bestPost && { caption: bestPost.caption, reach: bestPost.insights.reach },
+      needReply: comments.filter((c: any) => c.needsReply).length,
+    });
+
+    for (const u of pending) {
+      // Marker first: a crash mid-loop then skips one email instead of sending it twice.
+      await this.db.insert(notifications).values({
+        userId: u.id,
+        type: 'card_assigned',
+        title: 'Instagram last week',
+        message: lines.join('\n'),
+        metadata: { notificationFor: 'instagram_weekly' },
+        isRead: false,
+        createdAt: now.toISOString(),
+      });
+      await this.mailService.sendTaskNudge(u.email, 'Instagram last week', `Hi ${u.name}, here is Instagram last week`, [
+        ...lines,
+        'Open OPS for the full breakdown and the comments to reply to.',
+      ], '/instagram');
+    }
+    return pending.length;
   }
 
   // Hourly tick: keep the 60-day token alive and take one snapshot per IST day.

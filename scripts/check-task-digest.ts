@@ -49,7 +49,7 @@ assert.deepEqual(
 console.log('daily update checks passed');
 
 // ── instagram ──
-import { metricTotals, otherParty } from '../src/instagram/instagram.service';
+import { breakdown, metricTotals, needsReply, otherParty, weeklyLines } from '../src/instagram/instagram.service';
 
 assert.deepEqual(
   metricTotals({ data: [
@@ -65,4 +65,23 @@ const dm = { from: { username: 'atyant' }, to: { data: [{ username: 'student1' }
 assert.equal(otherParty(dm, 'atyant'), 'student1');
 assert.equal(otherParty({ from: { username: 'student1' }, to: { data: [{ username: 'atyant' }] } }, 'atyant'), 'student1');
 assert.equal(otherParty(null, 'atyant'), 'unknown');
+assert.deepEqual(
+  breakdown({ data: [{ total_value: { breakdowns: [{ results: [
+    { dimension_values: ['25-34'], value: 78 },
+    { dimension_values: ['18-24'], value: 643 },
+    { dimension_values: [], value: 5 }, // no label is dropped
+  ] }] } }] }),
+  [{ label: '18-24', value: 643 }, { label: '25-34', value: 78 }],
+);
+assert.deepEqual(breakdown({ data: [] }), []);
+// needs a reply: someone else's comment with no reply from us
+assert.equal(needsReply({ from: { username: 'student1' } }, 'atyant'), true);
+assert.equal(needsReply({ from: { username: 'student1' }, replies: { data: [{ from: { username: 'student2' } }] } }, 'atyant'), true);
+assert.equal(needsReply({ from: { username: 'student1' }, replies: { data: [{ username: 'atyant' }] } }, 'atyant'), false);
+assert.equal(needsReply({ username: 'atyant' }, 'atyant'), false); // our own comment
+assert.deepEqual(
+  weeklyLines({ followers: 1200, followersWeekAgo: 1250, reach: 0, bestPost: { caption: ' Hello ', reach: 900 }, needReply: 1 }),
+  ['Followers: 1,200 (-50 this week)', 'People reached in the last 7 days: 0', 'Best post this week: "Hello", reached 900', '1 comment still waiting for a reply'],
+);
+assert.deepEqual(weeklyLines({ followers: 5, needReply: 0 }), ['Followers: 5']);
 console.log('instagram checks passed');
