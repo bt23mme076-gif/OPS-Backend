@@ -13,7 +13,6 @@ import { TasksModule } from './tasks/tasks.module';
 import { MongoModule } from './database/mongo.module';
 import { AtyantModule } from './atyant/atyant.module';
 import { OutreachModule } from './outreach/outreach.module';
-import { ContentModule } from './content/content.module';
 import { LinkedinModule } from './linkedin/linkedin.module';
 import { OpsQueuesModule } from './ops-queues/ops-queues.module';
 import { DailyUpdatesModule } from './daily-updates/daily-updates.module';
@@ -37,7 +36,6 @@ import { AnnouncementsModule } from './announcements/announcements.module';
     MongoModule,
     AtyantModule,
     OutreachModule,
-    ContentModule,
     LinkedinModule,
     OpsQueuesModule,
     DailyUpdatesModule,

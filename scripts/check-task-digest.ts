@@ -125,3 +125,35 @@ assert.ok(partnerAccessError(intern, { ownerId: 'i1' }, { ownerId: 'i2' })); // 
 assert.equal(partnerAccessError({ id: 'm1', role: 'MANAGER' }, { ownerId: 'i1' }, { ownerId: 'i2' }), null);
 
 console.log('partner checks passed');
+
+// ── linkedin page ──
+import { dailyRows, enc, facet, plainText, postFormat, totals } from '../src/linkedin/linkedin-page.service';
+
+assert.equal(enc('urn:li:comment:(urn:li:activity:1,2)'), 'urn%3Ali%3Acomment%3A%28urn%3Ali%3Aactivity%3A1%2C2%29');
+assert.equal(plainText('Hi @[Asha](urn:li:person:x) \\(new\\) {hashtag|\\#|jobs}'), 'Hi Asha (new) #jobs');
+assert.equal(plainText(undefined), '');
+assert.equal(postFormat({}), 'Text');
+assert.equal(postFormat({ content: { media: { id: 'urn:li:video:1' } } }), 'Video');
+const at = (day: string) => ({ timeRange: { start: Date.parse(`${day}T00:00:00Z`) } });
+const liDays = dailyRows(
+  [
+    { ...at('2026-12-23'), totalShareStatistics: { impressionCount: 10, likeCount: 1 } },
+    { ...at('2026-12-21'), totalShareStatistics: { impressionCount: 5, clickCount: 2, commentCount: 1, shareCount: 1 } },
+  ],
+  [{ ...at('2026-12-21'), followerGains: { organicFollowerGain: 3, paidFollowerGain: 1 } }],
+);
+assert.deepEqual(liDays, [
+  { day: '2026-12-21', impressions: 5, clicks: 2, interactions: 2, newFollowers: 4 },
+  { day: '2026-12-23', impressions: 10, clicks: 0, interactions: 1, newFollowers: null }, // not reported yet, not zero
+]);
+assert.deepEqual(totals(liDays), { impressions: 15, clicks: 2, interactions: 3, newFollowers: 4 });
+assert.equal(totals([liDays[1]]).newFollowers, null);
+assert.deepEqual(
+  facet([
+    { seniority: 'urn:li:seniority:3', followerCounts: { organicFollowerCount: 5 } },
+    { seniority: 'urn:li:seniority:4', followerCounts: { organicFollowerCount: 9 } },
+  ], 'seniority', ['', '', '', 'Entry', 'Senior']),
+  [{ label: 'Senior', value: 9 }, { label: 'Entry', value: 5 }],
+);
+assert.equal(facet([{ staffCountRange: 'SIZE_2_TO_10', followerCounts: { organicFollowerCount: 1 } }], 'staffCountRange')[0].label, '2–10');
+console.log('linkedin page checks passed');

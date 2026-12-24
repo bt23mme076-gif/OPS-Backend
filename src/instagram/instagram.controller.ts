@@ -6,7 +6,7 @@ import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
 import { Roles } from '../common/decorators/roles.decorator';
 
-class GoalsDto {
+export class GoalsDto {
   @IsOptional() @IsInt() @Min(1) followers: number | null;
   @IsOptional() @Matches(/^\d{4}-\d{2}-\d{2}$/) by: string | null;
   @IsInt() @Min(1) @Max(50) postsPerWeek: number;
