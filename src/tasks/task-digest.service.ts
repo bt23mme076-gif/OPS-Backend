@@ -5,6 +5,7 @@ import { alias } from 'drizzle-orm/pg-core';
 import { DB } from '../database/database.module';
 import { tasks, users, notifications, dailyUpdates, partners } from '../../drizzle/schema';
 import { MailService } from '../mail/mail.service';
+import { NotificationsService } from '../notifications/notifications.service';
 
 const IST_OFFSET_MS = 5.5 * 3600_000;
 
@@ -75,6 +76,7 @@ export class TaskDigestService implements OnModuleInit, OnModuleDestroy {
   constructor(
     @Inject(DB) private db: any,
     private mailService: MailService,
+    private notificationsService: NotificationsService,
     private config: ConfigService,
   ) {}
 
@@ -125,7 +127,7 @@ export class TaskDigestService implements OnModuleInit, OnModuleDestroy {
 
     const pending = interns.filter((u: any) => !skip.has(u.id));
     for (const u of pending) {
-      await this.db.insert(notifications).values({
+      await this.notificationsService.notify({
         userId: u.id,
         type: 'card_assigned',
         title: 'What did you do today?',
@@ -206,7 +208,7 @@ export class TaskDigestService implements OnModuleInit, OnModuleDestroy {
 
     for (const u of pending) {
       // Marker first: a crash mid-loop then skips one email instead of sending it twice.
-      await this.db.insert(notifications).values({
+      await this.notificationsService.notify({
         userId: u.id,
         type: 'card_assigned',
         title: 'Team check for this week',
@@ -299,7 +301,7 @@ export class TaskDigestService implements OnModuleInit, OnModuleDestroy {
         d.followUp.length && `${d.followUp.length} to follow up`,
       ].filter(Boolean).join(', ');
       // Marker first: a crash mid-loop then skips one email instead of sending it twice.
-      await this.db.insert(notifications).values({
+      await this.notificationsService.notify({
         userId,
         type: 'card_assigned',
         title: `Your tasks today: ${summary}`,

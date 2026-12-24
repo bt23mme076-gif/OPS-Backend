@@ -1,6 +1,7 @@
-import { Controller, Get, Patch, Param, Query, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Patch, Param, Post, Query, UseGuards } from '@nestjs/common';
 import { ApiTags, ApiBearerAuth } from '@nestjs/swagger';
 import { NotificationsService } from './notifications.service';
+import { SubscribePushDto, UnsubscribePushDto } from './push-subscription.dto';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { CurrentUser } from '../common/decorators/roles.decorator';
 
@@ -27,6 +28,21 @@ export class NotificationsController {
   @Get('unread-count')
   getUnreadCount(@CurrentUser() user: any) {
     return this.notificationsService.getUnreadCount(user.id);
+  }
+
+  @Get('push/key')
+  pushKey() {
+    return { key: this.notificationsService.pushKey };
+  }
+
+  @Post('push')
+  subscribePush(@Body() dto: SubscribePushDto, @CurrentUser() user: any) {
+    return this.notificationsService.subscribePush(user.id, dto);
+  }
+
+  @Delete('push')
+  unsubscribePush(@Body() dto: UnsubscribePushDto, @CurrentUser() user: any) {
+    return this.notificationsService.unsubscribePush(user.id, dto.endpoint);
   }
 
   @Patch(':id/read')

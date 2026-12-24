@@ -1,8 +1,9 @@
 import { Injectable, Inject, NotFoundException, ForbiddenException, Logger } from '@nestjs/common';
 import { eq, desc, inArray, and, or, isNull, isNotNull } from 'drizzle-orm';
 import { DB } from '../database/database.module';
-import { partners, tasks, users, taskActivities, notifications } from '../../drizzle/schema';
+import { partners, tasks, users, taskActivities } from '../../drizzle/schema';
 import { MailService } from '../mail/mail.service';
+import { NotificationsService } from '../notifications/notifications.service';
 
 @Injectable()
 export class TasksService {
@@ -11,6 +12,7 @@ export class TasksService {
   constructor(
     @Inject(DB) private db: any,
     private mailService: MailService,
+    private notificationsService: NotificationsService,
   ) {}
 
   private parseFeedback(feedback?: string | null) {
@@ -294,7 +296,7 @@ export class TasksService {
       },
     ];
 
-    await this.db.insert(notifications).values(notificationRows);
+    await this.notificationsService.notify(notificationRows);
   }
 
   private async createSubmissionNotifications(task: any, previousTask: any, user: any, dto: any) {
@@ -332,7 +334,7 @@ export class TasksService {
 
     if (receivers.size === 0) return;
 
-    await this.db.insert(notifications).values(
+    await this.notificationsService.notify(
       Array.from(receivers.values()).map((receiver) => ({
         userId: receiver.id,
         type: 'card_assigned',
@@ -388,7 +390,7 @@ export class TasksService {
       return;
     }
 
-    await this.db.insert(notifications).values({
+    await this.notificationsService.notify({
       userId: previousTask.assignedToId,
       type: 'card_assigned',
       title,
@@ -637,7 +639,7 @@ export class TasksService {
 
     const now = new Date().toISOString();
 
-    await this.db.insert(notifications).values({
+    await this.notificationsService.notify({
       userId: task.assignedToId,
       type: 'card_assigned',
       title: `Task follow-up reminder: ${task.title}`,

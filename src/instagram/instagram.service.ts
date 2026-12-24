@@ -5,6 +5,7 @@ import { DB } from '../database/database.module';
 import { appSettings, instagramDaily, integrationTokens, notifications, users } from '../../drizzle/schema';
 import { istDate, istDay } from '../tasks/task-digest.service';
 import { MailService } from '../mail/mail.service';
+import { NotificationsService } from '../notifications/notifications.service';
 
 const HOST = 'https://graph.instagram.com';
 const GRAPH = `${HOST}/v27.0`;
@@ -83,7 +84,7 @@ export class InstagramService implements OnModuleInit, OnModuleDestroy {
   private timer?: NodeJS.Timeout;
   private cache = new Map<string, { at: number; data: any }>();
 
-  constructor(@Inject(DB) private db: any, private config: ConfigService, private mailService: MailService) {}
+  constructor(@Inject(DB) private db: any, private config: ConfigService, private mailService: MailService, private notificationsService: NotificationsService) {}
 
   onModuleInit() {
     const tick = () => {
@@ -308,7 +309,7 @@ export class InstagramService implements OnModuleInit, OnModuleDestroy {
 
     for (const u of pending) {
       // Marker first: a crash mid-loop then skips one email instead of sending it twice.
-      await this.db.insert(notifications).values({
+      await this.notificationsService.notify({
         userId: u.id,
         type: 'card_assigned',
         title: 'Instagram last week',
