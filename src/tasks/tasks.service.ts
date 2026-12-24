@@ -350,7 +350,7 @@ export class TasksService {
         userId: receiver.id,
         type: 'card_assigned',
         title: `Task submitted for review: ${previousTask.title}`,
-        message: `${submittedByName} submitted work for "${previousTask.title}". Please review the PR link in OPS.`,
+        message: `${submittedByName} submitted work for "${previousTask.title}". Please review it in OPS.`,
         metadata: {
           taskId: previousTask.id,
           taskTitle: previousTask.title,
