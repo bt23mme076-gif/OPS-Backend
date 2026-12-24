@@ -335,6 +335,19 @@ export class TasksService {
         createdAt: now,
       }))
     );
+
+    for (const receiver of receivers.values()) {
+      if (!receiver.email) continue;
+      this.mailService.sendTaskNudge(
+        receiver.email,
+        `Review requested: ${previousTask.title}`,
+        'Task submitted for review',
+        [
+          `${submittedByName} submitted "${previousTask.title}" and is waiting for your review.`,
+          prLink ? `Proof: ${prLink}` : 'No proof link attached.',
+        ],
+      );
+    }
   }
 
   private async createReviewDecisionNotification(task: any, previousTask: any, user: any, dto: any) {
@@ -439,7 +452,11 @@ export class TasksService {
 
     const isSubmission =
       user.role === 'INTERN' &&
-      (dto.submissionPrLink || dto.proofLink || dto.reviewStatus === 'SUBMITTED_FOR_REVIEW');
+      (dto.submissionPrLink ||
+        dto.proofLink ||
+        dto.reviewStatus === 'SUBMITTED_FOR_REVIEW' ||
+        // moving a task to REVIEW without a link still needs a reviewer
+        (dto.status === 'REVIEW' && task.status !== 'REVIEW'));
 
     const isReviewDecision =
       user.role !== 'INTERN' &&
@@ -613,6 +630,19 @@ export class TasksService {
       isRead: false,
       createdAt: now,
     });
+
+    if (assignee.email) {
+      this.mailService.sendTaskNudge(
+        assignee.email,
+        `Follow-up: ${task.title}`,
+        'Task follow-up',
+        [
+          `Hi ${assignee.name}, ${senderName} sent a follow-up on "${task.title}".`,
+          followUpMessage,
+          `Due: ${this.formatDate(task.dueDate)}. Please update the task status in OPS.`,
+        ],
+      );
+    }
 
     try {
       await this.db.insert(taskActivities).values({

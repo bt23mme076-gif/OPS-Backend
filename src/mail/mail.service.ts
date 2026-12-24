@@ -171,6 +171,28 @@ export class MailService {
     );
   }
 
+  // Shared shell for task nudges: follow-up, review request, daily due/overdue digest.
+  async sendTaskNudge(email: string, subject: string, heading: string, lines: string[]) {
+    // Lines carry user-typed text (task titles, follow-up messages), so escape them.
+    const esc = (s: string) =>
+      String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+
+    await this.send(
+      email,
+      `Atyant Ops — ${subject}`,
+      `
+      <div style="font-family: 'DM Sans', sans-serif; max-width: 520px; margin: 0 auto; padding: 40px 24px; background: #ffffff;">
+        <span style="font-size: 22px; font-weight: 800; color: #6965BC; letter-spacing: -0.5px;">Atyant Ops</span>
+        <h2 style="font-size: 20px; font-weight: 700; color: #0F0E1A; margin: 28px 0 12px;">${esc(heading)}</h2>
+        ${lines.map((l) => `<p style="color: #4B4869; font-size: 15px; line-height: 1.6; margin: 0 0 8px;">${esc(l)}</p>`).join('')}
+        <a href="${this.frontendUrl}/tasks" style="display: inline-block; background: #6965BC; color: #ffffff; text-decoration: none; padding: 14px 28px; border-radius: 8px; font-weight: 600; font-size: 15px; margin-top: 16px;">
+          Open in OPS
+        </a>
+      </div>
+      `,
+    );
+  }
+
   async sendPrRequestToSir(
     taskTitle: string,
     submittedByName: string,
