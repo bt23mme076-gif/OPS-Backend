@@ -5,6 +5,7 @@ import {
   boolean,
   integer,
   real,
+  serial,
   jsonb,
   pgEnum,
   uuid,
@@ -553,6 +554,15 @@ export const partnerNotes = pgTable('partner_notes', {
   partnerId: uuid('partner_id').notNull().references(() => partners.id, { onDelete: 'cascade' }),
   authorId: uuid('author_id').notNull().references(() => users.id),
   text: text('text').notNull(),
+  createdAt: timestamp('created_at', { mode: 'string' }).defaultNow().notNull(),
+});
+
+export const announcements = pgTable('announcements', {
+  id: serial('id').primaryKey(),
+  title: varchar('title', { length: 255 }).notNull(),
+  message: text('message').notNull(),
+  type: varchar('type', { length: 20 }).notNull().default('GENERAL'),
+  createdBy: uuid('created_by').notNull().references(() => users.id),
   createdAt: timestamp('created_at', { mode: 'string' }).defaultNow().notNull(),
 });
 
