@@ -132,8 +132,14 @@ export class InstagramService implements OnModuleInit, OnModuleDestroy {
     return this.cached('comments', async () => {
       const media = (await this.media()).filter((m: any) => m.comments_count > 0).slice(0, 8);
       const perPost = await Promise.all(media.map(async (m: any) => {
-        const res = await this.get(`${m.id}/comments`, { fields: 'id,text,username,timestamp,like_count', limit: 10 });
-        return (res.data ?? []).map((c: any) => ({ ...c, permalink: m.permalink, post: (m.caption ?? '').slice(0, 80) }));
+        const res = await this.get(`${m.id}/comments`, { fields: 'id,text,from,timestamp,like_count', limit: 10 });
+        return (res.data ?? []).map(({ from, ...c }: any) => ({
+          ...c,
+          // Instagram fills the top-level `username` only on our own comments; `from` has everyone's.
+          username: from?.username ?? 'unknown',
+          permalink: m.permalink,
+          post: (m.caption ?? '').slice(0, 80),
+        }));
       }));
       return perPost.flat().sort((a, b) => +new Date(b.timestamp) - +new Date(a.timestamp)).slice(0, 30);
     });
@@ -146,12 +152,12 @@ export class InstagramService implements OnModuleInit, OnModuleDestroy {
       const conversations = (await this.get('me/conversations', { platform: 'instagram', limit: 10 })).data ?? [];
       return Promise.all(conversations.map(async (c: any) => {
         const latestId = (await this.get(c.id, { fields: 'messages' })).messages?.data?.[0]?.id;
-        const last = latestId ? await this.get(latestId, { fields: 'id,created_time,from,to,message' }) : null;
+        const last = latestId ? await this.get(latestId, { fields: 'id,created_time,from,to,message,shares' }) : null;
         return {
           id: c.id,
           updatedTime: c.updated_time,
           with: otherParty(last, own),
-          lastMessage: last?.message ?? '',
+          lastMessage: last?.message || (last?.shares?.data?.length ? 'Shared a post' : ''),
           lastFromUs: last?.from?.username === own,
         };
       }));
