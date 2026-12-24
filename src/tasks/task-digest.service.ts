@@ -1,8 +1,9 @@
 import { Injectable, Inject, Logger, OnModuleInit, OnModuleDestroy } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { and, eq, gte, inArray, isNull, lt, sql } from 'drizzle-orm';
+import { alias } from 'drizzle-orm/pg-core';
 import { DB } from '../database/database.module';
-import { tasks, users, notifications } from '../../drizzle/schema';
+import { tasks, users, notifications, dailyUpdates } from '../../drizzle/schema';
 import { MailService } from '../mail/mail.service';
 
 const IST_OFFSET_MS = 5.5 * 3600_000;
@@ -16,21 +17,30 @@ export function istDay(now: Date) {
   return { start, end: new Date(start.getTime() + 86400_000), hour: shifted.getUTCHours() };
 }
 
-type DigestRow = { userId: string; email: string; name: string; title: string; overdue: boolean };
+// IST calendar date of `now` as YYYY-MM-DD.
+export function istDate(now: Date) {
+  return new Date(now.getTime() + IST_OFFSET_MS).toISOString().slice(0, 10);
+}
 
-// One digest per assignee, skipping anyone already sent one today.
+type DigestKind = 'overdue' | 'dueToday' | 'toReview';
+type DigestRow = { userId: string; email: string; name: string; title: string; kind: DigestKind };
+
+// One digest per person, skipping anyone already sent one today.
 export function groupDigests(rows: DigestRow[], alreadySent: Set<string>) {
-  const byUser = new Map<string, { email: string; name: string; dueToday: string[]; overdue: string[] }>();
+  const byUser = new Map<string, { email: string; name: string } & Record<DigestKind, string[]>>();
   for (const r of rows) {
     if (alreadySent.has(r.userId) || !r.email) continue;
-    if (!byUser.has(r.userId)) byUser.set(r.userId, { email: r.email, name: r.name, dueToday: [], overdue: [] });
-    byUser.get(r.userId)[r.overdue ? 'overdue' : 'dueToday'].push(r.title);
+    if (!byUser.has(r.userId)) {
+      byUser.set(r.userId, { email: r.email, name: r.name, overdue: [], dueToday: [], toReview: [] });
+    }
+    byUser.get(r.userId)[r.kind].push(r.title);
   }
   return byUser;
 }
 
 /**
- * Daily email to each current intern listing their tasks due today and overdue.
+ * Daily email: each current intern gets their tasks due today and overdue,
+ * and each assigner gets the tasks waiting on their review.
  * Off unless TASK_DIGEST_ENABLED=true, so a dev machine pointed at the real DB never mails the team.
  * shortcut: in-process timer, assumes one backend instance (PM2 fork mode); move to a real
  * scheduler with a lock if the backend is ever run as several instances.
@@ -48,7 +58,10 @@ export class TaskDigestService implements OnModuleInit, OnModuleDestroy {
 
   onModuleInit() {
     if (this.config.get('TASK_DIGEST_ENABLED') !== 'true') return;
-    const tick = () => this.run().catch((err) => this.logger.warn(`Task digest failed: ${err?.message}`));
+    const tick = () => {
+      this.run().catch((err) => this.logger.warn(`Task digest failed: ${err?.message}`));
+      this.runCheckinReminder().catch((err) => this.logger.warn(`Check-in reminder failed: ${err?.message}`));
+    };
     this.timer = setInterval(tick, 15 * 60_000);
     this.logger.log('Daily task digest enabled (sends from 9:00 IST)');
   }
@@ -57,12 +70,65 @@ export class TaskDigestService implements OnModuleInit, OnModuleDestroy {
     clearInterval(this.timer);
   }
 
+  // Who already got this kind of nudge since `start`: the in-app notification is the marker.
+  private sentSince(start: Date, kind: string): Promise<{ userId: string }[]> {
+    return this.db
+      .select({ userId: notifications.userId })
+      .from(notifications)
+      .where(and(
+        gte(notifications.createdAt, start.toISOString()),
+        // This driver stores jsonb metadata as a JSON string, so unwrap it before reading the key.
+        sql`(${notifications.metadata} #>> '{}')::jsonb ->> 'notificationFor' = ${kind}`,
+      ));
+  }
+
+  // From 22:00 IST: ask each current intern who has not logged today what they did.
+  async runCheckinReminder(now = new Date()) {
+    const { start, hour } = istDay(now);
+    if (hour < 22) return 0;
+    const today = istDate(now);
+
+    const interns = await this.db
+      .select({ id: users.id, email: users.email, name: users.name })
+      .from(users)
+      .where(and(eq(users.role, 'INTERN'), inArray(users.status, ['ACTIVE', 'PROBATION']), isNull(users.cohort)));
+
+    const logged = await this.db
+      .select({ userId: dailyUpdates.userId })
+      .from(dailyUpdates)
+      .where(eq(dailyUpdates.day, today));
+    const reminded = await this.sentSince(start, 'daily_checkin');
+    const skip = new Set([...logged, ...reminded].map((r: any) => r.userId));
+
+    const pending = interns.filter((u: any) => !skip.has(u.id));
+    for (const u of pending) {
+      await this.db.insert(notifications).values({
+        userId: u.id,
+        type: 'card_assigned',
+        title: 'What did you do today?',
+        message: 'Log today\'s work and hours in OPS before you sign off.',
+        metadata: { notificationFor: 'daily_checkin' },
+        isRead: false,
+        createdAt: now.toISOString(),
+      });
+      if (u.email) {
+        await this.mailService.sendTaskNudge(u.email, 'What did you do today?', `Hi ${u.name}, log today's work`, [
+          'Write a short note on what you did today and how many hours you worked.',
+          'It takes a minute and builds your own progress graph.',
+        ], '/daily-update');
+      }
+    }
+    return pending.length;
+  }
+
   async run(now = new Date()) {
     const { start, end, hour } = istDay(now);
     // From 9:00 so a restart later in the day still sends; not after 21:00.
     if (hour < 9 || hour >= 21) return 0;
 
-    const rows: DigestRow[] = await this.db
+    const currentTeam = (u: typeof users) => and(inArray(u.status, ['ACTIVE', 'PROBATION']), isNull(u.cohort));
+
+    const due = await this.db
       .select({
         userId: users.id,
         email: users.email,
@@ -76,38 +142,57 @@ export class TaskDigestService implements OnModuleInit, OnModuleDestroy {
         // REVIEW is waiting on the reviewer, not the assignee
         inArray(tasks.status, ['TODO', 'IN_PROGRESS', 'BLOCKED']),
         lt(tasks.dueDate, end.toISOString()),
-        inArray(users.status, ['ACTIVE', 'PROBATION']),
-        isNull(users.cohort),
+        currentTeam(users),
       ));
+
+    // Tasks in REVIEW go to whoever assigned them. Archived interns' tasks stay hidden, as in the task list.
+    const assigner = alias(users, 'assigner');
+    const review = await this.db
+      .select({
+        userId: assigner.id,
+        email: assigner.email,
+        name: assigner.name,
+        title: sql<string>`${tasks.title} || ' (' || ${users.name} || ')'`,
+      })
+      .from(tasks)
+      .innerJoin(users, eq(users.id, tasks.assignedToId))
+      .innerJoin(assigner, eq(assigner.id, tasks.assignedById))
+      .where(and(eq(tasks.status, 'REVIEW'), currentTeam(users), currentTeam(assigner as any)));
+
+    const rows: DigestRow[] = [
+      ...due.map((r: any) => ({ ...r, kind: r.overdue ? 'overdue' : 'dueToday' })),
+      ...review.map((r: any) => ({ ...r, kind: 'toReview' })),
+    ];
     if (rows.length === 0) return 0;
 
-    // The in-app notification doubles as the "already sent today" marker.
-    const sent = await this.db
-      .select({ userId: notifications.userId })
-      .from(notifications)
-      .where(and(
-        gte(notifications.createdAt, start.toISOString()),
-        sql`${notifications.metadata}->>'notificationFor' = 'daily_digest'`,
-      ));
+    const sent = await this.sentSince(start, 'daily_digest');
 
     const digests = groupDigests(rows, new Set(sent.map((s: any) => s.userId)));
 
     for (const [userId, d] of digests) {
-      const summary = `${d.overdue.length} overdue, ${d.dueToday.length} due today`;
+      const lines = [
+        ...d.overdue.map((t) => `Overdue: ${t}`),
+        ...d.dueToday.map((t) => `Due today: ${t}`),
+        ...d.toReview.map((t) => `Waiting on your review: ${t}`),
+      ];
+      const summary = [
+        d.overdue.length && `${d.overdue.length} overdue`,
+        d.dueToday.length && `${d.dueToday.length} due today`,
+        d.toReview.length && `${d.toReview.length} to review`,
+      ].filter(Boolean).join(', ');
       // Marker first: a crash mid-loop then skips one email instead of sending it twice.
       await this.db.insert(notifications).values({
         userId,
         type: 'card_assigned',
         title: `Your tasks today: ${summary}`,
-        message: [...d.overdue.map((t) => `Overdue: ${t}`), ...d.dueToday.map((t) => `Due today: ${t}`)].join('\n'),
+        message: lines.join('\n'),
         metadata: { notificationFor: 'daily_digest' },
         isRead: false,
         createdAt: now.toISOString(),
       });
       await this.mailService.sendTaskNudge(d.email, `Your tasks today: ${summary}`, `Hi ${d.name}, here are your tasks`, [
-        ...d.overdue.map((t) => `Overdue: ${t}`),
-        ...d.dueToday.map((t) => `Due today: ${t}`),
-        'Update each task status in OPS, and submit with a proof link when done.',
+        ...lines,
+        'Open OPS to update, submit or review these tasks.',
       ]);
     }
     return digests.size;

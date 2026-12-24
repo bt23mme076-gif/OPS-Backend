@@ -16,6 +16,7 @@ import { OutreachModule } from './outreach/outreach.module';
 import { ContentModule } from './content/content.module';
 import { LinkedinModule } from './linkedin/linkedin.module';
 import { OpsQueuesModule } from './ops-queues/ops-queues.module';
+import { DailyUpdatesModule } from './daily-updates/daily-updates.module';
 
 @Module({
   imports: [
@@ -36,6 +37,7 @@ import { OpsQueuesModule } from './ops-queues/ops-queues.module';
     ContentModule,
     LinkedinModule,
     OpsQueuesModule,
+    DailyUpdatesModule,
   ],
 })
 export class AppModule {}

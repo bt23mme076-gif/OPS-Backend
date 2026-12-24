@@ -9,6 +9,8 @@ import {
   pgEnum,
   uuid,
   varchar,
+  date,
+  unique,
 } from 'drizzle-orm/pg-core';
 import { relations, sql } from 'drizzle-orm';
 
@@ -556,6 +558,19 @@ export const taskActivities = pgTable('task_activities', {
   metadata: jsonb('metadata').default({}),
   createdAt: timestamp('created_at', { mode: 'string' }).defaultNow().notNull(),
 });
+
+// One self-reported entry per user per IST day: what they did and hours worked.
+export const dailyUpdates = pgTable('daily_updates', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  day: date('day', { mode: 'string' }).notNull(),
+  summary: text('summary').notNull(),
+  hours: real('hours').notNull(),
+  createdAt: timestamp('created_at', { mode: 'string' }).defaultNow().notNull(),
+  updatedAt: timestamp('updated_at', { mode: 'string' }).defaultNow().notNull(),
+}, (t) => ({
+  userDay: unique('daily_updates_user_day').on(t.userId, t.day),
+}));
 
 export const performance = pgTable('performance', {
   id: uuid('id').primaryKey().defaultRandom(),
