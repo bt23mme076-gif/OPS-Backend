@@ -53,9 +53,9 @@ export class UsersController {
 
   @Post('invite')
   @UseGuards(RolesGuard)
-  @Roles('SUPER_ADMIN')
+  @Roles('SUPER_ADMIN', 'MANAGER')
   async inviteUser(@Body() dto: InviteUserDto, @CurrentUser() user: any) {
-    return this.usersService.inviteUser(dto, user.id);
+    return this.usersService.inviteUser(dto, user);
   }
 
   @Patch(':id')

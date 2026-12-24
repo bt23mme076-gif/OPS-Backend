@@ -93,7 +93,7 @@ export class AuthService {
         email: invite.email,
         passwordHash,
         role: invite.role,
-        squad: (invite as any).squad ?? 'TECH', // Default squad if not in invite
+        squad: invite.squad ?? 'TECH', // Default squad if not in invite
         status: 'ACTIVE',
         invitedBy: invite.invitedBy,
         joinedAt: new Date().toISOString(),

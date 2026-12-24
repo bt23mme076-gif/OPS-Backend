@@ -1,4 +1,5 @@
-import { IsEmail, IsEnum } from 'class-validator';
+import { IsEmail, IsEnum, IsOptional } from 'class-validator';
+import { squadEnum } from '../../../drizzle/schema';
 
 export class InviteUserDto {
   @IsEmail()
@@ -6,4 +7,8 @@ export class InviteUserDto {
 
   @IsEnum(['SUPER_ADMIN', 'MANAGER', 'INTERN'])
   role: 'SUPER_ADMIN' | 'MANAGER' | 'INTERN';
+
+  @IsOptional()
+  @IsEnum(squadEnum.enumValues)
+  squad?: (typeof squadEnum.enumValues)[number];
 }

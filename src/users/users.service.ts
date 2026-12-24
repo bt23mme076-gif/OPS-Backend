@@ -91,7 +91,13 @@ export class UsersService {
     return safeUser;
   }
 
-  async inviteUser(dto: InviteUserDto, invitedBy: string) {
+  async inviteUser(dto: InviteUserDto, requester: any) {
+    if (requester.role !== 'SUPER_ADMIN' && dto.role !== 'INTERN') {
+      throw new ForbiddenException('Managers can only invite interns');
+    }
+    // Managers only see their own squad, so their interns must join it
+    const squad = (requester.role === 'SUPER_ADMIN' ? dto.squad : requester.squad) ?? null;
+
     const [existing] = await this.db
       .select()
       .from(users)
@@ -110,17 +116,21 @@ export class UsersService {
     const expiresAt = addDays(new Date(), 7).toISOString();
 
     if (existingInvite) {
+      if (requester.role !== 'SUPER_ADMIN' && existingInvite.role !== 'INTERN') {
+        throw new ForbiddenException('This email already has a pending invite for another role');
+      }
       await this.db
         .update(invites)
-        .set({ token, expiresAt, role: dto.role })
+        .set({ token, expiresAt, role: dto.role, squad, invitedBy: requester.id })
         .where(eq(invites.id, existingInvite.id));
     } else {
       await this.db.insert(invites).values({
         email: dto.email.toLowerCase(),
         role: dto.role,
+        squad,
         token,
         expiresAt,
-        invitedBy,
+        invitedBy: requester.id,
       });
     }
 
