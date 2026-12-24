@@ -5,6 +5,13 @@ import { partners, tasks, users, taskActivities } from '../../drizzle/schema';
 import { MailService } from '../mail/mail.service';
 import { NotificationsService } from '../notifications/notifications.service';
 
+// Done earns points, so an intern can take a task only as far as review.
+export function selfApprovalError(user: { role: string }, dto: { status?: string; reviewStatus?: string }) {
+  return user.role === 'INTERN' && (dto.status === 'DONE' || dto.reviewStatus === 'APPROVED')
+    ? 'Only a manager or founder can mark a task done. Move it to review instead.'
+    : null;
+}
+
 @Injectable()
 export class TasksService {
   private readonly logger = new Logger(TasksService.name);
@@ -42,7 +49,8 @@ export class TasksService {
       submissionBlockers: feedbackData.submissionBlockers ?? null,
       submittedAt: feedbackData.submittedAt ?? null,
       reviewStatus: feedbackData.reviewStatus ?? null,
-      reviewFeedback: feedbackData.reviewFeedback ?? null,
+      // An old form bug saved raw JSON here on some tasks; that is not a reviewer's comment
+      reviewFeedback: String(feedbackData.reviewFeedback ?? '').startsWith('{') ? '' : feedbackData.reviewFeedback ?? null,
       reviewedAt: feedbackData.reviewedAt ?? null,
     };
   }
@@ -156,6 +164,9 @@ export class TasksService {
   }
 
   async create(dto: any, user: any) {
+    const denied = selfApprovalError(user, dto);
+    if (denied) throw new ForbiddenException(denied);
+
     if (user.role === 'MANAGER') {
       dto.squad = user.squad;
     }
@@ -380,7 +391,11 @@ export class TasksService {
     let title = '';
     let message = '';
 
-    if (status === 'APPROVED' || dto.status === 'DONE') {
+    const approved = status === 'APPROVED' || dto.status === 'DONE';
+    // Saving an already completed task again is not a new decision
+    if (approved && previousTask.status === 'DONE') return;
+
+    if (approved) {
       title = `Task completed: ${previousTask.title}`;
       message = `${reviewerName} reviewed and marked your task as completed.`;
     } else if (status === 'CHANGES_REQUESTED') {
@@ -406,6 +421,26 @@ export class TasksService {
       isRead: false,
       createdAt: now,
     });
+
+    const assignee = await this.getUserById(previousTask.assignedToId);
+    if (!assignee?.email) return;
+
+    const comment = (dto.reviewFeedback ?? '').trim();
+    const earlier = (this.parseFeedback(previousTask.feedback).reviewFeedback ?? '').trim();
+    // Older tasks can hold stored JSON as their feedback, and an approval can resend the last round's comment
+    const showComment = comment && !comment.startsWith('{') && !(approved && comment === earlier);
+
+    this.mailService.sendTaskNudge(
+      assignee.email,
+      title,
+      approved ? 'Your task was approved' : 'Changes requested on your task',
+      [
+        approved
+          ? `${reviewerName} approved "${previousTask.title}". It is marked as done.`
+          : `${reviewerName} asked for changes on "${previousTask.title}". Update it and submit again.`,
+        ...(showComment ? [`Feedback: ${comment}`] : []),
+      ],
+    );
   }
 
   private async sendTaskAssignmentEmail(task: any, assignedToId: string) {
@@ -459,6 +494,9 @@ export class TasksService {
       if (!hasOnlyAllowedKeys) {
         throw new ForbiddenException('Interns can only submit work updates');
       }
+
+      const denied = selfApprovalError(user, dto);
+      if (denied) throw new ForbiddenException(denied);
     }
 
     const safePayload = this.buildSafeUpdatePayload(dto, task);
