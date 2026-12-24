@@ -306,6 +306,18 @@ export class TasksService {
     const submittedByName = assignee?.name ?? user?.name ?? 'Intern';
     const prLink = dto.submissionPrLink ?? dto.proofLink ?? previousTask.proofLink ?? '';
 
+    if (assignee?.email) {
+      this.mailService.sendTaskNudge(
+        assignee.email,
+        `Submitted: ${previousTask.title}`,
+        'Your work was submitted',
+        [
+          `You submitted "${previousTask.title}". ${assigner?.name ?? 'Your reviewer'} will review it.`,
+          prLink ? `Proof: ${prLink}` : 'No proof link attached.',
+        ],
+      );
+    }
+
     const receivers = new Map<string, any>();
 
     if (assigner?.id && assigner.id !== user.id) {
@@ -483,6 +495,16 @@ export class TasksService {
       });
     } catch (e) {
       this.logger.warn(`Activity log skipped (update): ${e?.message}`);
+    }
+
+    // Handing a task to someone new is an assignment for them
+    if (updated.assignedToId && updated.assignedToId !== task.assignedToId) {
+      this.createTaskAssignmentNotifications(updated, updated.assignedToId, user).catch((err) =>
+        this.logger.warn(`Task reassignment notification failed: ${err?.message}`)
+      );
+      this.sendTaskAssignmentEmail(updated, updated.assignedToId).catch((err) =>
+        this.logger.warn(`Task reassignment email failed: ${err?.message}`)
+      );
     }
 
     if (isSubmission) {

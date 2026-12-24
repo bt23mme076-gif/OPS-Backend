@@ -136,7 +136,7 @@ export class TaskDigestService implements OnModuleInit, OnModuleDestroy {
       });
       if (u.email) {
         await this.mailService.sendTaskNudge(u.email, 'What did you do today?', `Hi ${u.name}, log today's work`, [
-          'Write a short note on what you did today and how many hours you worked.',
+          'Write a 20 to 30 word summary of what you did today, and how many hours you worked.',
           'It takes a minute and builds your own progress graph.',
         ], '/daily-update');
       }
