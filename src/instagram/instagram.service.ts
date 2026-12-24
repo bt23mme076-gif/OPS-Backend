@@ -2,7 +2,7 @@ import { Injectable, Inject, Logger, OnModuleInit, OnModuleDestroy, BadGatewayEx
 import { ConfigService } from '@nestjs/config';
 import { and, eq, gte, inArray, isNull, sql } from 'drizzle-orm';
 import { DB } from '../database/database.module';
-import { instagramDaily, integrationTokens, notifications, users } from '../../drizzle/schema';
+import { appSettings, instagramDaily, integrationTokens, notifications, users } from '../../drizzle/schema';
 import { istDate, istDay } from '../tasks/task-digest.service';
 import { MailService } from '../mail/mail.service';
 
@@ -63,6 +63,18 @@ export function weeklyLines(w: Week): string[] {
 export function otherParty(message: any, ownUsername: string): string {
   const people = [message?.from, ...(message?.to?.data ?? [])].filter(Boolean);
   return people.find((p: any) => p.username !== ownUsername)?.username ?? 'unknown';
+}
+
+export type InstagramGoals = { followers: number | null; by: string | null; postsPerWeek: number };
+
+// Saved targets as JSON text, or the fallback when nothing valid is saved.
+export function mergeGoals(saved: string | undefined, fallback: InstagramGoals): InstagramGoals {
+  try {
+    const g = JSON.parse(saved ?? '');
+    return { followers: g.followers ?? null, by: g.by ?? null, postsPerWeek: Number(g.postsPerWeek) || fallback.postsPerWeek };
+  } catch {
+    return fallback;
+  }
 }
 
 @Injectable()
@@ -155,14 +167,25 @@ export class InstagramService implements OnModuleInit, OnModuleDestroy {
       .where(gte(instagramDaily.day, istDate(new Date(Date.now() - 90 * DAY_MS))))
       .orderBy(instagramDaily.day);
 
-    // shortcut: targets live in .env, so changing one needs a backend restart; move to a settings table if the team edits them often.
-    const goals = {
+    return { connected: true, profile, last28Days, history, goals: await this.goals() };
+  }
+
+  // Targets set in the app win; the .env values are only the starting point.
+  private async goals() {
+    const [saved] = await this.db.select().from(appSettings).where(eq(appSettings.key, 'instagram_goals')).limit(1);
+    return mergeGoals(saved?.value, {
       followers: Number(this.config.get('INSTAGRAM_FOLLOWER_GOAL')) || null,
       by: this.config.get<string>('INSTAGRAM_GOAL_DATE') || null,
       postsPerWeek: Number(this.config.get('INSTAGRAM_POSTS_PER_WEEK')) || 5,
-    };
+    });
+  }
 
-    return { connected: true, profile, last28Days, history, goals };
+  async setGoals(goals: InstagramGoals) {
+    const value = JSON.stringify({ followers: goals.followers ?? null, by: goals.by ?? null, postsPerWeek: goals.postsPerWeek });
+    const updatedAt = new Date().toISOString();
+    await this.db.insert(appSettings).values({ key: 'instagram_goals', value, updatedAt })
+      .onConflictDoUpdate({ target: appSettings.key, set: { value, updatedAt } });
+    return this.goals();
   }
 
   posts() {

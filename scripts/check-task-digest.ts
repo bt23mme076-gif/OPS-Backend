@@ -1,6 +1,6 @@
 // Run with: npx ts-node scripts/check-task-digest.ts
 import * as assert from 'node:assert';
-import { istDay, groupDigests } from '../src/tasks/task-digest.service';
+import { istDay, groupDigests, managerWeeklyLines } from '../src/tasks/task-digest.service';
 
 // 02:00 UTC on 24 Dec is 07:30 IST on 24 Dec
 let d = istDay(new Date('2026-12-24T02:00:00Z'));
@@ -13,7 +13,7 @@ d = istDay(new Date('2026-12-24T20:00:00Z'));
 assert.equal(d.start.toISOString(), '2026-12-24T18:30:00.000Z');
 assert.equal(d.hour, 1);
 
-type Kind = 'overdue' | 'dueToday' | 'toReview';
+type Kind = 'overdue' | 'dueToday' | 'toReview' | 'followUp';
 const row = (userId: string, title: string, kind: Kind, email = `${userId}@x.test`) =>
   ({ userId, email, name: userId, title, kind });
 const g = groupDigests(
@@ -24,8 +24,28 @@ const g = groupDigests(
   new Set(['c']),
 );
 assert.deepEqual([...g.keys()], ['a', 'b']); // c already sent today, d has no email
-assert.deepEqual(g.get('a'), { email: 'a@x.test', name: 'a', overdue: ['t1'], dueToday: ['t2'], toReview: ['t6'] });
+assert.deepEqual(g.get('a'), { email: 'a@x.test', name: 'a', overdue: ['t1'], dueToday: ['t2'], toReview: ['t6'], followUp: [] });
 assert.deepEqual(g.get('b').toReview, ['t3']); // a reviewer with nothing due still gets a digest
+
+assert.deepEqual(groupDigests([row('e', 'ABC College', 'followUp')], new Set()).get('e').followUp, ['ABC College']);
+
+assert.deepEqual(managerWeeklyLines({ noTasks: [], staleReviews: [], missedUpdates: [], overdueFollowUps: [] }), []);
+assert.deepEqual(
+  managerWeeklyLines({
+    noTasks: ['Asha', 'Ravi'],
+    staleReviews: ['Fix login (Asha)'],
+    missedUpdates: [{ name: 'Ravi', days: 2 }],
+    overdueFollowUps: [{ name: 'Asha', count: 3 }],
+  }),
+  [
+    'No open task (2): Asha, Ravi',
+    'Waiting for review more than 2 days (1): Fix login (Asha)',
+    'Daily updates last week: Ravi 2 of 7 days',
+    'Overdue partner follow-ups: Asha 3',
+  ],
+);
+const many = managerWeeklyLines({ noTasks: Array.from({ length: 12 }, (_, i) => `i${i}`), staleReviews: [], missedUpdates: [], overdueFollowUps: [] });
+assert.ok(many[0].endsWith('i9 and 2 more'));
 
 console.log('task digest checks passed');
 
@@ -84,4 +104,24 @@ assert.deepEqual(
   ['Followers: 1,200 (-50 this week)', 'People reached in the last 7 days: 0', 'Best post this week: "Hello", reached 900', '1 comment still waiting for a reply'],
 );
 assert.deepEqual(weeklyLines({ followers: 5, needReply: 0 }), ['Followers: 5']);
+import { mergeGoals } from '../src/instagram/instagram.service';
+const envGoals = { followers: null, by: null, postsPerWeek: 5 };
+assert.deepEqual(mergeGoals(undefined, envGoals), envGoals);
+assert.deepEqual(mergeGoals('not json', envGoals), envGoals);
+assert.deepEqual(mergeGoals('{"followers":1000,"by":"2027-01-31","postsPerWeek":7}', envGoals), { followers: 1000, by: '2027-01-31', postsPerWeek: 7 });
+assert.deepEqual(mergeGoals('{"postsPerWeek":0}', envGoals), envGoals); // a cleared goal stays cleared, a zero target falls back
+
 console.log('instagram checks passed');
+
+import { partnerError, partnerAccessError } from '../src/partners/partners.service';
+assert.equal(partnerError({ stage: 'research' }), null);
+assert.equal(partnerError({ stage: 'won', nextFollowUp: null }), null);
+assert.ok(partnerError({ stage: 'contacted', nextFollowUp: null }));
+assert.equal(partnerError({ stage: 'meeting', nextFollowUp: '2027-01-05' }), null);
+const intern = { id: 'i1', role: 'INTERN' };
+assert.equal(partnerAccessError(intern, { ownerId: 'i1' }), null);
+assert.ok(partnerAccessError(intern, { ownerId: 'i2' })); // someone else's college
+assert.ok(partnerAccessError(intern, { ownerId: 'i1' }, { ownerId: 'i2' })); // cannot hand it over themselves
+assert.equal(partnerAccessError({ id: 'm1', role: 'MANAGER' }, { ownerId: 'i1' }, { ownerId: 'i2' }), null);
+
+console.log('partner checks passed');

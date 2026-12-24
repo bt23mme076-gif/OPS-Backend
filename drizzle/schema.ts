@@ -529,6 +529,40 @@ export const answerCards = pgTable('answer_cards', {
 
 // ─── INTERNAL OPS (TASKS, PERFORMANCE, OUTREACH) ───────────────────────────
 
+// Colleges and startups Atyant is trying to sign. One owner each; the unique (type, lower(name)) index is in the migration.
+export const partners = pgTable('partners', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  type: varchar('type', { length: 20 }).notNull(),
+  name: varchar('name', { length: 255 }).notNull(),
+  city: varchar('city', { length: 255 }),
+  website: text('website'),
+  contactName: varchar('contact_name', { length: 255 }),
+  contactRole: varchar('contact_role', { length: 255 }),
+  contactEmail: varchar('contact_email', { length: 255 }),
+  contactPhone: varchar('contact_phone', { length: 30 }),
+  stage: varchar('stage', { length: 20 }).notNull().default('research'),
+  ownerId: uuid('owner_id').notNull().references(() => users.id),
+  nextFollowUp: date('next_follow_up', { mode: 'string' }),
+  createdBy: uuid('created_by').notNull().references(() => users.id),
+  createdAt: timestamp('created_at', { mode: 'string' }).defaultNow().notNull(),
+  updatedAt: timestamp('updated_at', { mode: 'string' }).defaultNow().notNull(),
+});
+
+export const partnerNotes = pgTable('partner_notes', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  partnerId: uuid('partner_id').notNull().references(() => partners.id, { onDelete: 'cascade' }),
+  authorId: uuid('author_id').notNull().references(() => users.id),
+  text: text('text').notNull(),
+  createdAt: timestamp('created_at', { mode: 'string' }).defaultNow().notNull(),
+});
+
+// Small values the team edits in the app (e.g. Instagram targets).
+export const appSettings = pgTable('app_settings', {
+  key: varchar('key', { length: 100 }).primaryKey(),
+  value: text('value').notNull(),
+  updatedAt: timestamp('updated_at', { mode: 'string' }).defaultNow().notNull(),
+});
+
 export const tasks = pgTable('tasks', {
   id: uuid('id').primaryKey().defaultRandom(),
   title: varchar('title', { length: 255 }).notNull(),
@@ -546,6 +580,8 @@ export const tasks = pgTable('tasks', {
   proofLink: text('proof_link'),
   feedback: text('feedback'),
   points: integer('points').notNull().default(5),
+  partnerId: uuid('partner_id').references(() => partners.id, { onDelete: 'set null' }),
+  resourceLinks: text('resource_links').array().notNull().default(sql`'{}'::text[]`),
   createdAt: timestamp('created_at', { mode: 'string' }).defaultNow().notNull(),
   updatedAt: timestamp('updated_at', { mode: 'string' }).defaultNow().notNull(),
 });

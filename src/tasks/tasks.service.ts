@@ -1,7 +1,7 @@
 import { Injectable, Inject, NotFoundException, ForbiddenException, Logger } from '@nestjs/common';
 import { eq, desc, inArray, and, or, isNull, isNotNull } from 'drizzle-orm';
 import { DB } from '../database/database.module';
-import { tasks, users, taskActivities, notifications } from '../../drizzle/schema';
+import { partners, tasks, users, taskActivities, notifications } from '../../drizzle/schema';
 import { MailService } from '../mail/mail.service';
 
 @Injectable()
@@ -57,6 +57,8 @@ export class TasksService {
     if (dto.dueDate !== undefined) allowed.dueDate = dto.dueDate;
     if (dto.squad !== undefined) allowed.squad = dto.squad;
     if (dto.proofLink !== undefined) allowed.proofLink = dto.proofLink;
+    if (dto.partnerId !== undefined) allowed.partnerId = dto.partnerId;
+    if (dto.resourceLinks !== undefined) allowed.resourceLinks = dto.resourceLinks;
 
     const hasSubmissionData =
       dto.submissionPrLink !== undefined ||
@@ -107,9 +109,11 @@ export class TasksService {
           id: users.id,
           name: users.name,
         },
+        partner: { id: partners.id, name: partners.name, type: partners.type },
       })
       .from(tasks)
-      .leftJoin(users, eq(tasks.assignedToId, users.id));
+      .leftJoin(users, eq(tasks.assignedToId, users.id))
+      .leftJoin(partners, eq(tasks.partnerId, partners.id));
 
     // Tasks of past interns (INACTIVE/ALUMNI) stay in the DB but drop off every view
     const currentTeam = or(isNull(tasks.assignedToId), inArray(users.status, ['ACTIVE', 'PROBATION']));
@@ -130,6 +134,7 @@ export class TasksService {
     return rows.map((r) => ({
       ...this.enrichTask(r.task),
       assignedTo: r.user ? { id: r.user.id, name: r.user.name } : null,
+      partner: r.partner?.id ? r.partner : null,
     }));
   }
 
