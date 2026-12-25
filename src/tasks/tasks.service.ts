@@ -1,4 +1,4 @@
-import { Injectable, Inject, NotFoundException, ForbiddenException, Logger } from '@nestjs/common';
+import { Injectable, Inject, NotFoundException, ForbiddenException, BadRequestException, Logger } from '@nestjs/common';
 import { eq, desc, inArray, and, or, isNull, isNotNull } from 'drizzle-orm';
 import { DB } from '../database/database.module';
 import { partners, tasks, users, taskActivities } from '../../drizzle/schema';
@@ -10,6 +10,18 @@ export function selfApprovalError(user: { role: string }, dto: { status?: string
   return user.role === 'INTERN' && (dto.status === 'DONE' || dto.reviewStatus === 'APPROVED')
     ? 'Only a manager or founder can mark a task done. Move it to review instead.'
     : null;
+}
+
+// Founders see every task, managers their squad's and their own, interns only their own.
+export function canViewTask(
+  user: { id: string; role: string; squad?: string | null },
+  task: { assignedToId: string; squad: string },
+) {
+  return (
+    user.role === 'SUPER_ADMIN' ||
+    task.assignedToId === user.id ||
+    (user.role === 'MANAGER' && task.squad === user.squad)
+  );
 }
 
 @Injectable()
@@ -157,15 +169,26 @@ export class TasksService {
     return rows.map((r) => r.cohort);
   }
 
-  async findOne(id: string) {
+  async findOne(id: string, user: any) {
     const [task] = await this.db.select().from(tasks).where(eq(tasks.id, id)).limit(1);
     if (!task) throw new NotFoundException('Task not found');
+    if (!canViewTask(user, task)) throw new ForbiddenException('You cannot view this task');
     return this.enrichTask(task);
   }
 
+  // A past team member's tasks are hidden from every view, so a task given to one would vanish.
+  private async assertCurrentMember(userId: string) {
+    const [member] = await this.db
+      .select({ id: users.id })
+      .from(users)
+      .where(and(eq(users.id, userId), inArray(users.status, ['ACTIVE', 'PROBATION']), isNull(users.cohort)))
+      .limit(1);
+    if (!member) throw new BadRequestException('Pick an assignee who is on the current team');
+  }
+
   async create(dto: any, user: any) {
-    const denied = selfApprovalError(user, dto);
-    if (denied) throw new ForbiddenException(denied);
+    if (user.role === 'INTERN') throw new ForbiddenException('Interns cannot assign tasks');
+    await this.assertCurrentMember(dto.assignedToId);
 
     if (user.role === 'MANAGER') {
       dto.squad = user.squad;
@@ -497,6 +520,10 @@ export class TasksService {
 
       const denied = selfApprovalError(user, dto);
       if (denied) throw new ForbiddenException(denied);
+    }
+
+    if (dto.assignedToId && dto.assignedToId !== task.assignedToId) {
+      await this.assertCurrentMember(dto.assignedToId);
     }
 
     const safePayload = this.buildSafeUpdatePayload(dto, task);

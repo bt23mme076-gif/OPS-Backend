@@ -54,6 +54,10 @@ import { istDate } from '../src/tasks/task-digest.service';
 import { lastDays, buildSeries } from '../src/daily-updates/daily-updates.service';
 
 assert.equal(istDate(new Date('2026-12-24T20:00:00Z')), '2026-12-25'); // 01:30 IST next day
+// A task due 8 pm IST is due that same day: due dates are compared with IST dates [today, tomorrow)
+const digestAt = new Date('2026-12-26T09:15:00+05:30');
+assert.equal(istDate(digestAt), '2026-12-26');
+assert.equal(istDate(istDay(digestAt).end), '2026-12-27');
 const days = lastDays(new Date('2026-12-24T20:00:00Z'), 3);
 assert.deepEqual(days, ['2026-12-23', '2026-12-24', '2026-12-25']);
 assert.deepEqual(

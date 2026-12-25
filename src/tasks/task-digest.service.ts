@@ -229,6 +229,7 @@ export class TaskDigestService implements OnModuleInit, OnModuleDestroy {
     const { start, end, hour } = istDay(now);
     // From 9:00 so a restart later in the day still sends; not after 21:00.
     if (hour < 9 || hour >= 21) return 0;
+    const today = istDate(now);
 
     const currentTeam = (u: typeof users) => and(inArray(u.status, ['ACTIVE', 'PROBATION']), isNull(u.cohort));
 
@@ -238,14 +239,15 @@ export class TaskDigestService implements OnModuleInit, OnModuleDestroy {
         email: users.email,
         name: users.name,
         title: tasks.title,
-        overdue: sql<boolean>`${tasks.dueDate} < ${start.toISOString()}`,
+        // Due dates are stored as the IST time typed in the form, so compare with IST dates, not UTC instants
+        overdue: sql<boolean>`${tasks.dueDate} < ${today}`,
       })
       .from(tasks)
       .innerJoin(users, eq(users.id, tasks.assignedToId))
       .where(and(
         // REVIEW is waiting on the reviewer, not the assignee
         inArray(tasks.status, ['TODO', 'IN_PROGRESS', 'BLOCKED']),
-        lt(tasks.dueDate, end.toISOString()),
+        lt(tasks.dueDate, istDate(end)),
         currentTeam(users),
       ));
 
@@ -264,7 +266,6 @@ export class TaskDigestService implements OnModuleInit, OnModuleDestroy {
       .where(and(eq(tasks.status, 'REVIEW'), currentTeam(users), currentTeam(assigner as any)));
 
     // Colleges and startups whose follow-up date has arrived go to their owner.
-    const today = istDate(now);
     const followUps = await this.db
       .select({
         userId: users.id,

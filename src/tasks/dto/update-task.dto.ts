@@ -1,15 +1,16 @@
-import { IsString, IsOptional, IsUUID, IsArray, ArrayMaxSize, IsUrl } from 'class-validator';
+import { IsString, IsOptional, IsUUID, IsArray, ArrayMaxSize, IsUrl, IsIn, IsDateString, IsNotEmpty, MaxLength } from 'class-validator';
+import { priorityEnum, squadEnum, taskStatusEnum } from '../../../drizzle/schema';
 
 export class UpdateTaskDto {
-  @IsOptional() @IsString() title?: string;
+  @IsOptional() @IsString() @IsNotEmpty() @MaxLength(255) title?: string;
   @IsOptional() @IsString() description?: string;
-  @IsOptional() @IsString() status?: string;
-  @IsOptional() @IsString() priority?: string;
-  @IsOptional() @IsString() assignedToId?: string;
-  @IsOptional() @IsString() dueDate?: string;
+  @IsOptional() @IsIn(taskStatusEnum.enumValues) status?: string;
+  @IsOptional() @IsIn(priorityEnum.enumValues) priority?: string;
+  @IsOptional() @IsUUID() assignedToId?: string;
+  @IsOptional() @IsDateString() dueDate?: string;
   @IsOptional() @IsString() proofLink?: string;
   @IsOptional() @IsString() feedback?: string;
-  @IsOptional() @IsString() squad?: string;
+  @IsOptional() @IsIn(squadEnum.enumValues) squad?: string;
 
   @IsOptional() @IsString() submissionPrLink?: string;
   @IsOptional() @IsString() submissionDocLink?: string;
