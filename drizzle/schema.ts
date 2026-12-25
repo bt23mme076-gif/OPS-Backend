@@ -542,6 +542,8 @@ export const partners = pgTable('partners', {
   contactRole: varchar('contact_role', { length: 255 }),
   contactEmail: varchar('contact_email', { length: 255 }),
   contactPhone: varchar('contact_phone', { length: 30 }),
+  // Startups: the roles they are hiring for right now, as typed
+  openings: text('openings'),
   stage: varchar('stage', { length: 20 }).notNull().default('research'),
   ownerId: uuid('owner_id').notNull().references(() => users.id),
   nextFollowUp: date('next_follow_up', { mode: 'string' }),

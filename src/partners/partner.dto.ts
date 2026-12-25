@@ -13,6 +13,7 @@ export class UpdatePartnerDto {
   @IsOptional() @IsString() @MaxLength(255) contactRole?: string | null;
   @IsOptional() @IsEmail() contactEmail?: string | null;
   @IsOptional() @IsString() @MaxLength(30) contactPhone?: string | null;
+  @IsOptional() @IsString() @MaxLength(2000) openings?: string | null;
   @IsOptional() @IsIn(PARTNER_STAGES) stage?: string;
   @IsOptional() @IsUUID() ownerId?: string;
   @IsOptional() @Matches(/^\d{4}-\d{2}-\d{2}$/) nextFollowUp?: string | null;

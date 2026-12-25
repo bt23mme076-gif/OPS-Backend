@@ -5,7 +5,7 @@ import { partners, partnerNotes, users } from '../../drizzle/schema';
 import { CreatePartnerDto, UpdatePartnerDto } from './partner.dto';
 
 const ACTIVE_STAGES = ['contacted', 'replied', 'meeting', 'proposal'];
-const FIELDS = ['name', 'city', 'website', 'contactName', 'contactRole', 'contactEmail', 'contactPhone', 'stage', 'ownerId', 'nextFollowUp'];
+const FIELDS = ['name', 'city', 'website', 'contactName', 'contactRole', 'contactEmail', 'contactPhone', 'openings', 'stage', 'ownerId', 'nextFollowUp'];
 
 // A record being worked must always say when it is next touched, or it goes quiet.
 export function partnerError(p: { stage: string; nextFollowUp?: string | null }) {
