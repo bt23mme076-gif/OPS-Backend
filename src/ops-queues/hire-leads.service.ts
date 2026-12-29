@@ -27,7 +27,7 @@ export class HireLeadsService {
     return { counts, leads: rows.map((r: any) => this.toRow(r)) };
   }
 
-  countNew() {
+  async countNew() {
     return this.leads.countDocuments({ status: 'new' });
   }
 

@@ -33,7 +33,7 @@ export class SessionRequestsService {
     return { unchased: await this.countUnchased(), requests: rows.map((r: any) => this.toRow(r)) };
   }
 
-  countUnchased() {
+  async countUnchased() {
     return this.requests.countDocuments(UNCHASED_REQUEST);
   }
 
